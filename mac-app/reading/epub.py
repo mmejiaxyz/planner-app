@@ -15,6 +15,7 @@ TAGS = {'i': ('<i>', '</i>'), 'b': ('<b>', '</b>'), 'bi': ('<b><i>', '</i></b>')
 
 
 END = re.compile(r'[.!?:…]["”’»)\]]*\d{0,3}\s*$')
+CAPTION = re.compile(r'^\s*(Figure|Fig\.|Plate|Image|Illustration|Abbildung|Abb\.)\s*[\dIVX]', re.I)
 NOTE_LINE = re.compile(r'^\s*(\d{1,3}[.)]?\s|\*|†|Source:|Figure|Fig\.|Table)')
 # a note number stuck to the end of a word or sentence: not page or volume numbers ("p.82", "Vol.59"), not years
 # or set off by spaces after the end of a sentence ("how old it is. 2 Seb Franklin"): raised, the space before it dropped
@@ -122,7 +123,8 @@ def chapters(d, title):
     tops = sum(1 for b in blocks if b['k'] == 'chap' or (b['k'] == 'h' and b.get('lv') == 1))
     split = 1 if tops >= 5 else 2
     chs, pend, M, has_notes, figs = [{'title': title, 'body': []}], None, margins(d), bool(d.get('notes')), []
-    for b in blocks:
+    cut = {}   # a caption taken from the block after a picture: id(block) -> where the rest of that block starts
+    for bi, b in enumerate(blocks):
         k, lv = b['k'], b.get('lv') or 2
         if k == 'chap':
             pend = b['t'].strip(); continue
@@ -137,8 +139,13 @@ def chapters(d, title):
         body = chs[-1]['body']
         if pend:
             body.append('<h1>' + html.escape(pend) + '</h1>'); pend = None
+        if k in ('p', 'q') and id(b) in cut:
+            if cut[id(b)] >= len(b['t'].rstrip()):
+                continue
         if k == 'p':
             for kind, a, z in pieces(b, M):
+                if a < cut.get(id(b), 0):
+                    continue
                 x = inline(b, a, z, has_notes)
                 if x:
                     body.append(f'<blockquote><p><small>{x}</small></p></blockquote>' if kind == 'q' else f'<p>{x}</p>')
@@ -149,6 +156,11 @@ def chapters(d, title):
         elif k == 'q':
             body.append(f'<blockquote><p><small>{x}</small></p></blockquote>')
         elif k == 'fig':
+            nb = blocks[bi + 1] if bi + 1 < len(blocks) else None
+            if b.get('img') and not x and nb is not None and nb['k'] in ('p', 'q') and CAPTION.match(nb['t']):
+                # the caption is the next block (or its first piece, when the reading version ran it into the text)
+                a0, z0 = pieces(nb, M)[0][1:] if nb['k'] == 'p' else (0, len(nb['t']))
+                x, cut[id(nb)] = inline(nb, a0, z0, has_notes), z0
             cap = f'<p class="x"><small>{x}</small></p>' if x else ''
             if b.get('img'):
                 figs.append(b['img'])
