@@ -13,13 +13,13 @@ VERSION="$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)"
 COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo dev)"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 xcrun swiftc -O -parse-as-library -target arm64-apple-macos14.0 -sdk "$(xcrun --show-sdk-path)" \
-  -framework AppKit -framework WebKit -framework EventKit -framework WidgetKit -framework PDFKit -framework Vision \
-  -o "$APP/Contents/MacOS/Planner" Sources/main.swift Sources/Tracks.swift Sources/SyncCore.swift Sources/PhoneSync.swift Sources/Reading.swift Sources/ReaderOverlay.swift Sources/Backup.swift Sources/Hardcover.swift
+  -framework AppKit -framework WebKit -framework EventKit -framework WidgetKit -framework PDFKit -framework Vision -framework Network \
+  -o "$APP/Contents/MacOS/Planner" Sources/main.swift Sources/Tracks.swift Sources/SyncCore.swift Sources/PhoneSync.swift Sources/Reading.swift Sources/ReaderOverlay.swift Sources/Backup.swift Sources/Hardcover.swift Sources/Ereader.swift
 cp Info.plist "$APP/Contents/Info.plist"
 # Voice activity detection: keeps Whisper from inventing lines in silence and skips quiet parts (see vad/README.md).
 cp vad/ggml-silero-v6.2.0.bin "$APP/Contents/Resources/"
 # Reading versions of PDFs for the book-style reader: run with Docling's own Python (uv tool install "docling[ocrmac]").
-mkdir -p "$APP/Contents/Resources/reading" && cp reading/convert.py "$APP/Contents/Resources/reading/"
+mkdir -p "$APP/Contents/Resources/reading" && cp reading/convert.py reading/epub.py "$APP/Contents/Resources/reading/"
 # Desktop widgets (WidgetKit extension), sandboxed, reading only ~/Library/Application Support/Planner
 WX="$APP/Contents/PlugIns/PlannerWidgets.appex"
 mkdir -p "$WX/Contents/MacOS"

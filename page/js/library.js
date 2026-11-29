@@ -93,7 +93,8 @@ function viewLibrary(){
     + '<div class="lb-under"><button class="lb-fl" data-lbmove="-1" aria-label="Previous book">‹</button>'
     + '<button class="btn pri lb-read" data-file="'+esc(fileRef(cur.c, cur.f))+'" data-ctx="'+esc(cur.c.id+'|')+'">Read</button>'
     + '<button class="lb-fl" data-lbmove="1" aria-label="Next book">›</button></div>'
-    + '<div class="lb-line mono">'+esc(cur.c.short)+' · '+n+' of '+ofC.length+' · '+esc(when)+'</div>';
+    + '<div class="lb-line mono">'+esc(cur.c.short)+' · '+n+' of '+ofC.length+' · '+esc(when)+'</div>'
+    + xtLine(cur);
   LIB._books = books; LIB._i = i;
   return '<div class="cvbar"><h1 class="cvtitle">Library<small>'+books.length+' readings · '+pagesRead+' pages read</small></h1></div>'
     + '<div class="lb"><aside class="lb-side">'+side+'</aside><section class="lb-main">'+main+'</section></div>';
@@ -150,6 +151,7 @@ function libGo(k){ LIB.sel = k; const b = (LIB._books||[]).find(x=>libKey(x.c.id
 function libMove(d){ const bs = LIB._books||[]; if(!bs.length) return; const i = (LIB._i + d + bs.length) % bs.length; libGo(libKey(bs[i].c.id, bs[i].f)); }
 document.addEventListener('click', e=>{
   if(tab!=='library') return;
+  const x = e.target.closest('[data-lbxt]'); if(x){ e.preventDefault(); xtToggle(x.dataset.lbxt); return; }
   const m = e.target.closest('[data-lbmove]'); if(m){ e.preventDefault(); libMove(+m.dataset.lbmove); return; }
   const b = e.target.closest('[data-lb]'); if(b){ e.preventDefault(); libGo(b.dataset.lb); return; }
   const c = e.target.closest('[data-lbc]'); if(c){ e.preventDefault(); const cid = c.dataset.lbc, first = (LIB._books||[]).find(x=>x.c.id===cid);
@@ -177,3 +179,47 @@ document.addEventListener('keydown', e=>{
   else if(e.key==='ArrowRight'){ e.preventDefault(); libMove(1); }
   else if(e.key==='Enter'){ const r = document.querySelector('.lb-read'); if(r){ e.preventDefault(); r.click(); } }
 });
+
+/* The e-reader catalog (29 Nov 2026, the user's request: an OPDS catalog for the Xteink "that opens when my mac app its open";
+   his choice: this week's readings and the books he marks). While the app is open it serves an OPDS feed on the Wi-Fi
+   (Ereader.swift, port 8788) of: open reading tasks planned in the next 7 days with a PDF, and the books marked "Add to e-reader"
+   here (localStorage `ereaderPicks`, keys course|file). The app makes an EPUB from each one's reading version. The list is sent
+   whenever it changes (xtSync, called after each render). */
+const XT = {sig:'', st:null, picks: (()=>{ try{ return JSON.parse(localStorage.getItem('ereaderPicks')||'[]'); }catch(e){ return []; } })()};
+function xtWeek(){
+  const out = [], end = addDays(TODAY, 6);
+  for(const c of courses) for(const t of (c.tasks||[])){
+    if(t.status==='done' || !t.due || t.due < TODAY || t.due > end) continue;
+    if(!(typeof READ_RE!=='undefined' && READ_RE.test(t.title||'')) && !t.pages) continue;
+    const f = (t.pages && t.pages.file) || (typeof pdfsFor==='function' ? pdfsFor(c, t) : []).find(x=>/\.pdf$/i.test(x));
+    if(f) out.push(libKey(c.id, f));
+  }
+  return out;
+}
+function xtBooks(){
+  const week = xtWeek(), keys = [...new Set(XT.picks.concat(week))], out = [];
+  for(const k of keys){ const i = k.indexOf('|'), c = courses.find(x=>x.id===k.slice(0, i)), f = k.slice(i+1);
+    if(!c || !folderOf(c)) continue;
+    const n = libTitle(c.id, f); out.push({key:k, path: folderOf(c)+'/'+f, title: n.title, author: n.author, week: week.includes(k)}); }
+  return out;
+}
+async function xtSync(){
+  if(typeof IN_APP==='undefined' || !IN_APP || (typeof PHONE!=='undefined' && PHONE) || !window.APP) return;
+  const bs = xtBooks(), sig = JSON.stringify(bs.map(b=>[b.path, b.title, b.author]));
+  if(sig===XT.sig) return; XT.sig = sig;
+  try{ XT.st = await APP.call('ereaderBooks', {books: bs.map(b=>({path:b.path, title:b.title, author:b.author}))}); }catch(e){ XT.st = null; }
+  if(tab==='library') render();
+}
+function xtToggle(k){
+  XT.picks = XT.picks.includes(k) ? XT.picks.filter(x=>x!==k) : XT.picks.concat(k);
+  localStorage.setItem('ereaderPicks', JSON.stringify(XT.picks));
+  render();
+}
+function xtLine(b){
+  if(!IN_APP) return '';
+  const k = libKey(b.c.id, b.f), week = xtWeek().includes(k), on = week || XT.picks.includes(k);
+  const st = XT.st, addr = st && st.on && (st.addresses||[])[0] ? 'http://'+st.addresses[0]+':'+st.port+'/' : '';
+  const btn = week && !XT.picks.includes(k) ? '<span>On the e-reader this week</span>'
+    : '<button class="lnk" data-lbxt="'+esc(k)+'">'+(on ? 'Remove from e-reader' : 'Add to e-reader')+'</button>';
+  return '<div class="lb-line mono">'+btn+(addr ? ' · catalog '+esc(addr)+(st.books ? ' · '+st.ready+' of '+st.books+' ready' : '') : '')+'</div>';
+}

@@ -56,7 +56,8 @@ function render(){
   if(typeof libLayout==='function'){ if(tab==='library') libLayout(); else if(typeof libHold==='function') libHold(); }   /* the shelf is drawn from the width it has (library.js) */
   if(typeof IN_APP!=='undefined' && IN_APP) pushWidget();
   if(typeof usageView==='function') usageView();   /* usage log: tab and calendar level (usage.js) */
-  if(typeof chatRender==='function') chatRender();   /* the floating planner chat (chatwin.js) */
+  if(typeof chatRender==='function') chatRender();
+  if(typeof xtSync==='function') xtSync();   /* the e-reader catalog's books (library.js, Ereader.swift) */   /* the floating planner chat (chatwin.js) */
   if(typeof actRender==='function') actRender();   /* background activity in the header (activity.js) */
   if(typeof IN_APP!=='undefined' && IN_APP && tab==='brain'){ if(BRAIN_OPEN) updateStage(); const th = document.getElementById('thread2'); if(th) th.scrollTop = th.scrollHeight; }
   if(fid){ const el = document.getElementById(fid); if(el && el!==document.activeElement){ el.focus(); if(sel && el.setSelectionRange) try{ el.setSelectionRange(sel[0], sel[1]); }catch(e){} } }

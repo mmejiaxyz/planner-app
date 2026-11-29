@@ -2463,6 +2463,10 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         case "readerUnmarkName":
             return reader.unmarkName(page: a["page"] as? Int ?? 0, name: a["name"] as? String ?? "", rects: a["rects"] as? [[Double]] ?? [], size: a["size"] as? [Double] ?? [])
         case "readerMarkList": return ["marks": reader.markList(sizes: a["sizes"] as? [[Double]] ?? [])]
+        case "ereaderBooks":   // the e-reader catalog's books (Ereader.swift, library.js)
+            Reading.shared.bridge = self
+            return Ereader.shared.set(a["books"] as? [[String: Any]] ?? [])
+        case "ereaderStatus": return Ereader.shared.status()
         case "revealBrain": NSWorkspace.shared.activateFileViewerSelecting([BrainPaths.root]); return ["ok": true]
         default: throw NSError(domain: "bridge", code: 1, userInfo: [NSLocalizedDescriptionKey: "Unknown op \(op)"])
         }
