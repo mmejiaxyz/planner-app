@@ -37,7 +37,8 @@ final class Ereader {
     private func mtime(_ u: URL) -> Date? { (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date }
     private func current(_ b: Book) -> Bool {
         guard Reading.shared.ready(b.path), let e = mtime(epub(b.path)), let j = mtime(Reading.shared.json(b.path)) else { return false }
-        return e >= j
+        // made again when the reading version or epub.py is newer (a new build of the app may make better EPUBs)
+        return e >= j && e >= (Ereader.script.flatMap { mtime(URL(fileURLWithPath: $0)) } ?? .distantPast)
     }
 
     /// The page's list (op `ereaderBooks`). Starts the catalog the first time.

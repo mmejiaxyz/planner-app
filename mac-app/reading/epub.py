@@ -2,31 +2,118 @@
 Standard library only; run as  python3 -I epub.py <reading.json> <out.epub> <title> <author>
 Chapters start at level 1 headings and chapter numbers; a book with fewer than 5 of them is cut at level 2 headings instead.
 Paragraphs, headings, block quotes, list items, italics, bold and note markers are kept; figures show as their caption, notes
-the converter found go in a Notes chapter at the end. Running heads and page numbers are already gone from the reading version."""
-import html, json, sys, uuid, zipfile
+the converter found go in a Notes chapter at the end, linked from their markers. Running heads and page numbers are already gone.
+E-readers draw this on their own (29 Nov 2026, the user's report from the Xteink: "Text runs together, Quotes merging with text,
+notes numers too big or missplaced"), so what the reading version leaves joined is told apart here from the line positions, without
+changing the reading version: a paragraph starts after a line that ends a sentence and is short, or before an indented line; two or
+more lines inset on both sides are a quote (set smaller); note numbers stuck to a word ("network.12") or set off after a sentence ("it is. 2 Seb") are raised."""
+import html, json, re, sys, uuid, zipfile
+from collections import Counter
 
 OK = lambda ch: (ch in '\t\n' or ord(ch) >= 32) and not 0xD800 <= ord(ch) <= 0xDFFF and ch not in '￾￿'
 TAGS = {'i': ('<i>', '</i>'), 'b': ('<b>', '</b>'), 'bi': ('<b><i>', '</i></b>')}
 
 
-def inline(b):
-    """the block's text with its styles and note markers as tags; ranges are cut where they would overlap"""
-    t, ev, spans = b['t'], {}, []
+END = re.compile(r'[.!?:…]["”’»)\]]*\d{0,3}\s*$')
+NOTE_LINE = re.compile(r'^\s*(\d{1,3}[.)]?\s|\*|†|Source:|Figure|Fig\.|Table)')
+# a note number stuck to the end of a word or sentence: not page or volume numbers ("p.82", "Vol.59"), not years
+# or set off by spaces after the end of a sentence ("how old it is. 2 Seb Franklin"): raised, the space before it dropped
+SPACED = re.compile(r'(?<=[a-z][.,;:”’")])( )(\d{1,3})(?= [A-Z“‘"(])')
+GLUED = re.compile(r'(?<![0-9])(?<!\bp\.)(?<!\bpp\.)(?<!\bch\.)(?<!\bNo\.)(?<!\bno\.)(?<!\bVol\.)(?<!\bvol\.)(?<=[a-z][a-z.,;:”’")])(\d{1,3})(?=\s|$)')
+
+
+def margins(d):
+    """per page: the body text's left edge (most common line start) and right edge (90th percentile line end)"""
+    xs, rs = {}, {}
+    for b in d.get('blocks', []):
+        if b['k'] not in ('p', 'q', 'li'):
+            continue
+        for r in b.get('r', []):
+            for o, x0, y0, x1, y1 in r.get('ln', []):
+                xs.setdefault(r['pg'], []).append(round(x0)); rs.setdefault(r['pg'], []).append(x1)
+    out = {}
+    for pg, v in xs.items():
+        rr = sorted(rs[pg])
+        out[pg] = (Counter(v).most_common(1)[0][0], rr[int(len(rr) * 0.9)])
+    return out
+
+
+def pieces(b, M):
+    """a paragraph block cut into [(kind, start, end)]: paragraphs ('p') and quotes ('q'), from its lines' positions"""
+    t = b['t']
+    lines = [(r['pg'], *l) for r in b.get('r', []) for l in r.get('ln', [])]
+    n = len(lines)
+    if n < 2 or b['k'] != 'p':
+        return [(b['k'], 0, len(t))]
+    info = []
+    for i, (pg, o, x0, y0, x1, y1) in enumerate(lines):
+        left, right = M.get(pg, (x0, x1))
+        end = lines[i + 1][1] if i + 1 < n else len(t)
+        info.append({'o': o, 'end': end, 'ind': x0 - left, 'rin': right - x1, 'w': max(1, right - left), 'txt': t[o:end]})
+    starts = {0}
+    for i in range(1, n):
+        p, c = info[i - 1], info[i]
+        if END.search(p['txt']) and (p['rin'] > c['w'] * 0.12 or 6 < c['ind'] < 40):
+            starts.add(i)
+    kinds = ['p'] * n
+    inset = [12 <= l['ind'] < l['w'] * 0.4 for l in info]
+    i = 0
+    while i < n:
+        if not inset[i]:
+            i += 1; continue
+        j = i
+        while j + 1 < n and inset[j + 1]:
+            j += 1
+        run = list(range(i, j + 1))
+        text = t[info[i]['o']:info[j]['end']]
+        if (j > i and sum(1 for k in run[:-1] if info[k]['rin'] >= 10) >= max(1, (j - i) // 2)
+                and len(text) >= 120 and not NOTE_LINE.match(text)):
+            for k in run:
+                kinds[k] = 'q'
+            starts.add(i)
+            if j + 1 < n:
+                starts.add(j + 1)
+        i = j + 1
+    ss = sorted(starts)
+    return [(kinds[a], info[a]['o'], info[z - 1]['end']) for a, z in zip(ss, ss[1:] + [n])]
+
+
+def inline(b, a=0, z=None, notes=False):
+    """the text of b between a and z, with its styles and note markers as tags; ranges are cut where they would overlap"""
+    t = b['t']
+    z = len(t) if z is None else z
+    ev, spans = {}, []
     for o, n, s in b.get('st', []):
         spans.append((o, o + n, TAGS.get(s, TAGS['i'])))
-    for o, n, *_ in b.get('fn', []):
-        spans.append((o, o + n, ('<sup>', '</sup>')))
+    marked = set()
+    for f in b.get('fn', []):
+        o, n = f[0], f[1]
+        ni = f[2] if len(f) > 2 else None
+        link = notes and isinstance(ni, int)
+        spans.append((o, o + n, (('<a href="notes.xhtml#n%d">' % ni) + '<sup>', '</sup></a>') if link else ('<sup>', '</sup>')))
+        marked.update(range(o, o + n))
+    for m in GLUED.finditer(t):
+        if not marked.intersection(range(m.start(), m.end())):
+            spans.append((m.start(), m.end(), ('<sup>', '</sup>')))
+    drop = set()
+    for m in SPACED.finditer(t):
+        if not marked.intersection(range(m.start(2), m.end(2))):
+            spans.append((m.start(2), m.end(2), ('<sup>', '</sup>'))); drop.add(m.start(1))
     spans.sort(key=lambda x: (x[0], -x[1]))
     end = -1
-    for a, z, (op, cl) in spans:
-        if a < end or z <= a:
+    for s0, s1, (op, cl) in spans:
+        s0, s1 = max(s0, a), min(s1, z)
+        if s0 < end or s1 <= s0:
             continue
-        ev.setdefault(a, []).append(op); ev.setdefault(z, []).insert(0, cl); end = z
+        ev.setdefault(s0, []).append(op); ev.setdefault(s1, []).insert(0, cl); end = s1
     out = []
-    for i, ch in enumerate(t):
+    for i in range(a, z):
         out += ev.get(i, [])
+        if i in drop:
+            continue
+        ch = t[i]
         out.append(html.escape(ch) if OK(ch) else ' ')
-    out += ev.get(len(t), [])
+    out += ev.get(z, [])
     return ''.join(out).strip()
 
 
@@ -34,7 +121,7 @@ def chapters(d, title):
     blocks = [b for b in d.get('blocks', []) if b.get('t', '').strip()]
     tops = sum(1 for b in blocks if b['k'] == 'chap' or (b['k'] == 'h' and b.get('lv') == 1))
     split = 1 if tops >= 5 else 2
-    chs, pend = [{'title': title, 'body': []}], None
+    chs, pend, M, has_notes = [{'title': title, 'body': []}], None, margins(d), bool(d.get('notes'))
     for b in blocks:
         k, lv = b['k'], b.get('lv') or 2
         if k == 'chap':
@@ -50,11 +137,17 @@ def chapters(d, title):
         body = chs[-1]['body']
         if pend:
             body.append('<h1>' + html.escape(pend) + '</h1>'); pend = None
-        x = inline(b)
+        if k == 'p':
+            for kind, a, z in pieces(b, M):
+                x = inline(b, a, z, has_notes)
+                if x:
+                    body.append(f'<blockquote><p><small>{x}</small></p></blockquote>' if kind == 'q' else f'<p>{x}</p>')
+            continue
+        x = inline(b, notes=has_notes)
         if k == 'h':
             n = min(6, lv + 1); body.append(f'<h{n}>{x}</h{n}>')
         elif k == 'q':
-            body.append(f'<blockquote><p>{x}</p></blockquote>')
+            body.append(f'<blockquote><p><small>{x}</small></p></blockquote>')
         elif k == 'fig':
             body.append(f'<p class="x"><i>[Figure] {x}</i></p>')
         elif k == 'li':
@@ -63,14 +156,14 @@ def chapters(d, title):
             body.append(f'<p>{x}</p>')
     notes = d.get('notes') or []
     if notes:
-        chs.append({'title': 'Notes', 'body': ['<h1>Notes</h1>'] + [
-            '<p class="n"><sup>' + html.escape(str(n.get('m', ''))) + '</sup> ' + ''.join(html.escape(c) if OK(c) else ' ' for c in n.get('t', '')) + '</p>'
-            for n in notes]})
+        chs.append({'title': 'Notes', 'file': 'notes', 'body': ['<h1>Notes</h1>'] + [
+            f'<p class="n" id="n{i}"><small>' + html.escape(str(n.get('m', ''))) + ' ' + ''.join(html.escape(c) if OK(c) else ' ' for c in n.get('t', '')) + '</small></p>'
+            for i, n in enumerate(notes)]})
     return chs
 
 
 CSS = ('body{margin:0 .3em} p{margin:0;text-indent:1.2em;text-align:justify} h1,h2,h3,h4,h5,h6{text-indent:0;margin:1em 0 .5em}'
-       ' blockquote{margin:.6em 1.2em} blockquote p,p.x,p.n{text-indent:0;margin:.3em 0} p.n{font-size:.85em}')
+       ' blockquote{margin:.8em 1.5em} blockquote p,p.x,p.n{text-indent:0;margin:.3em 0} sup{font-size:.7em}')
 
 
 def write(src, out, title, author):
@@ -89,11 +182,12 @@ def write(src, out, title, author):
         z.writestr('OEBPS/s.css', CSS, Z)
         man, spine, nav, ncx = [], [], [], []
         for i, c in enumerate(chs):
-            z.writestr(f'OEBPS/c{i}.xhtml', page(c), Z)
+            fn = c.get('file') or f'c{i}'
+            z.writestr(f'OEBPS/{fn}.xhtml', page(c), Z)
             t = e(c['title'][:120])
-            man.append(f'<item id="c{i}" href="c{i}.xhtml" media-type="application/xhtml+xml"/>'); spine.append(f'<itemref idref="c{i}"/>')
-            nav.append(f'<li><a href="c{i}.xhtml">{t}</a></li>')
-            ncx.append(f'<navPoint id="n{i}" playOrder="{i + 1}"><navLabel><text>{t}</text></navLabel><content src="c{i}.xhtml"/></navPoint>')
+            man.append(f'<item id="{fn}" href="{fn}.xhtml" media-type="application/xhtml+xml"/>'); spine.append(f'<itemref idref="{fn}"/>')
+            nav.append(f'<li><a href="{fn}.xhtml">{t}</a></li>')
+            ncx.append(f'<navPoint id="p{i}" playOrder="{i + 1}"><navLabel><text>{t}</text></navLabel><content src="{fn}.xhtml"/></navPoint>')
         z.writestr('OEBPS/nav.xhtml', '<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">'
                    '<head><title>Contents</title></head><body><nav epub:type="toc"><ol>' + ''.join(nav) + '</ol></nav></body></html>', Z)
         z.writestr('OEBPS/toc.ncx', f'<?xml version="1.0" encoding="utf-8"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="{uid}"/></head>'
