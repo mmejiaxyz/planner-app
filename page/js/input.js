@@ -1073,7 +1073,7 @@ function placeNew(p){
     if(t.did && due && !(dl && dl >= TODAY)) stepDay[t.course+'|'+t.did] = due > (stepDay[t.course+'|'+t.did]||'') ? due : stepDay[t.course+'|'+t.did];
     const tt = {id:'__new'+i, did, title:t.title, due, est:t.est, status:t.waiting ? 'blocked' : 'todo', where:t.where}; if(t.pinned) tt.pin = due;
     refs.push([t, tt]);
-    if(!t.pinned && dl && due > TODAY) fill.push({c, tt, course:c.id, did, est:Number(t.est)||0, where:t.where, last:due});
+    if(!t.pinned && dl && due > TODAY) fill.push({c, tt, course:c.id, did, est:Number(t.est)||0, where:t.where, last:due, first:Organizer.firstDayOf(c, tt)});
     else (c.tasks = c.tasks||[]).push(tt);
   });
   const env = orgEnv(), placed = Organizer.fillDays(copy, fill, env);

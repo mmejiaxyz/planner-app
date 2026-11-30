@@ -49,6 +49,16 @@
   const sessionLast = (c, d) => { if(!d || !d.date) return ''; const s = (c.sessions||[]).find(x=>x.d===d.date);
     return s && String(s.s||'') >= EVENING ? d.date : addDays(d.date,-1); };
   const lastDayOf = (c,t) => { const dl = deadlineOf(c,t); return dl && isSession(c, delivOf(c,t)) ? sessionLast(c, delivOf(c,t)) : dl; };
+  /* the first day for session work (30 Nov 2026, the user's words: "why am I getting plan things from session 3 before session 1? …
+     I am not armed to interact with this topics as syllabus are sequencial"): not before the course's previous class has
+     happened, so the work for a session starts the day after the class before it (that class day itself when the day after is
+     already its last day). Previous classes are the course's own sessions and its other session deadlines. '' = no limit. */
+  const sessionFirst = (c, d) => { if(!d || !d.date || !isSession(c, d)) return '';
+    const days = new Set((c.sessions||[]).map(x=>x.d)); (c.deliverables||[]).forEach(x=>{ if(x.date && isSession(c, x)) days.add(x.date); });
+    const prev = [...days].filter(x=>x < d.date).sort().pop(); if(!prev) return '';
+    const last = sessionLast(c, d), next = addDays(prev, 1);
+    return next <= last ? next : prev <= last ? prev : ''; };
+  const firstDayOf = (c,t) => sessionFirst(c, delivOf(c,t));
   /* the same for a deadline day dl the organizer works with (the real date, or a planning date) */
   const lastFrom = (c,t,dl) => !dl || !isSession(c, delivOf(c,t)) ? dl : dl===deadlineOf(c,t) ? sessionLast(c, delivOf(c,t)) : addDays(dl,-1);
   /* his pin holds, except past the last day of a deadline still ahead (that was never a valid place for the work). Past a
@@ -134,6 +144,7 @@
       /* not more than 14 days before the last day it can start (a big or crowded deliverable may start earlier) */
       const early = [addDays(rank(x) < dlx ? rank(x) : dlx, -EARLY), orig.get(x.t)].sort()[0];
       if(early > lo) lo = early;
+      const first = firstDayOf(x.c, x.t); if(first > lo) lo = first;
       return [lo, hi];
     };
     const move = (x, d) => { add(x.t, x.t.due, -1); x.t.due = d; add(x.t, d, 1); };
@@ -166,6 +177,7 @@
         let hi = lastDayOf(x.c,t); if(hi < TOM) hi = TODAY;
         if(hi===TODAY){ if(!workable(t)) return; add(t, from, -1); t.due = TODAY; L.desk[TODAY] = (L.desk[TODAY]||0) + e; left -= e; delete t.pin; lateMoves.push({c:x.c, t, from, to:TODAY, late:true}); return; }
         let lo = TOM; open.forEach(y=>{ if(before(y, x) && y.t.due > lo && y.t.due <= hi) lo = y.t.due; });
+        const f0 = firstDayOf(x.c, t); if(f0 > lo && f0 <= hi) lo = f0;
         let to = hi;
         for(let d = lo; d <= hi; d = addDays(d,1)) if(fits(t, d, e, target)){ to = d; break; }
         move(x, to); delete t.pin;
@@ -192,6 +204,7 @@
       let hi = last;
       open.forEach(y=>{ if(before(x, y) && y.t.due >= TOM && y.t.due < hi) hi = y.t.due; });
       let lo = TOM; open.forEach(y=>{ if(before(y, x) && y.t.due > lo) lo = y.t.due; });
+      const f0 = firstDayOf(x.c, t); if(f0 > lo) lo = f0;
       const go = d => { move(x, d); delete t.pin; carriedMoves.push({c:x.c, t, from, to:d}); };
       for(const lim of [target, cap]) for(let d = lo; d <= hi; d = addDays(d,1)) if(fits(t, d, e, lim)){ go(d); return; }
       for(let d = addDays(hi > lo ? hi : lo, 1); d <= last; d = addDays(d,1)){
@@ -205,6 +218,14 @@
       }
     });
 
+    /* E. too early: session work planned before the course's previous class (firstDayOf) goes to the first day from then
+       with room, in order (else the first day it may go). Work he placed stays where he put it. */
+    mv.filter(x=>{ const f = firstDayOf(x.c, x.t); return f && x.t.due < f; }).sort((a,b)=>seq.get(a.t)-seq.get(b.t)).forEach(x=>{
+      const [lo] = range(x), hi = lastDay(x.c, x.t); if(!hi || lo > hi) return;   /* steps move in order, so a later step never blocks it */
+      const e = est(x.t); let to = '';
+      for(const lim of [target, cap]){ for(let d = lo; d <= hi && !to; d = addDays(d,1)) if(fits(x.t, d, e, lim)) to = d; if(to) break; }
+      move(x, to || lo);
+    });
     const byDeadline = mv.slice().sort((a,b)=>prioOf(a.c,a.t)-prioOf(b.c,b.t) || rank(a).localeCompare(rank(b)) || dlOf(a.c,a.t).localeCompare(dlOf(b.c,b.t)) || seq.get(a.t)-seq.get(b.t) || a.c.id.localeCompare(b.c.id));
     /* a full day hands off its lowest-priority work first */
     const byRelief = byDeadline.slice().sort((a,b)=>prioOf(b.c,b.t)-prioOf(a.c,a.t) || byDeadline.indexOf(a)-byDeadline.indexOf(b));
@@ -288,7 +309,7 @@
        user-placed, and not more than 14 days before its deadline. Not done today, it is carried over tomorrow (step 0). */
     const todayMoves = [];
     if(todayOpen){
-      const cands = open.filter(({c,t})=>t.due > TODAY && place(t)!=='class' && workable(t) && !fixed.has(c.id) && t.pin!==t.due && t.due <= addDays(TODAY, env.aheadDays) && (!dlOf(c,t) || t.due <= dlOf(c,t) && addDays(rank({c,t}) < dlOf(c,t) ? rank({c,t}) : dlOf(c,t),-EARLY) <= TODAY))
+      const cands = open.filter(({c,t})=>t.due > TODAY && place(t)!=='class' && workable(t) && !fixed.has(c.id) && t.pin!==t.due && t.due <= addDays(TODAY, env.aheadDays) && !(firstDayOf(c,t) > TODAY) && (!dlOf(c,t) || t.due <= dlOf(c,t) && addDays(rank({c,t}) < dlOf(c,t) ? rank({c,t}) : dlOf(c,t),-EARLY) <= TODAY))
         .sort((a,b)=>prioOf(a.c,a.t)-prioOf(b.c,b.t) || a.t.due.localeCompare(b.t.due) || (dlOf(a.c,a.t)||'9999').localeCompare(dlOf(b.c,b.t)||'9999') || seq.get(a.t)-seq.get(b.t) || a.c.id.localeCompare(b.c.id));
       const chosen = new Set();
       const waits = x => open.some(y=>before(y, x) && y.t.due > TODAY && !chosen.has(y.t));
@@ -347,7 +368,7 @@
   }
 
   /* Days for new work (18 Nov 2026, the user's report: a note for 70 h of Lab work left 33 h on the deadline day with 200 h free before it).
-     items, in order: {course, did, est, where, last}. Each goes on the first day from tomorrow to `last` with room, after the item
+     items, in order: {course, did, est, where, last, first?}. Each goes on the first day from tomorrow (or `first`) to `last` with room, after the item
      before it for the same deliverable. Days fill evenly: the lowest daily level that fits everything is used. A block larger than
      the level needs a day with room for all of it. Train and metro work only on commute days. Returns {days, fit}; without room an
      item gets its last day and fit is false. */
@@ -360,12 +381,13 @@
       const L = {desk:{...base.desk}, train:{...base.train}, phone:{...base.phone}}, after = {}, days = []; let fit = true;
       items.forEach(x=>{
         const go = x.where==='train' || x.where==='phone', key = x.course+'|'+x.did; let day = '';
-        for(let d = after[key] && after[key] > TOM ? after[key] : TOM; d <= x.last; d = addDays(d,1)){
+        const from = [TOM, after[key]||'', x.first && x.first <= x.last ? x.first : ''].sort().pop();   /* not before the class before it (firstDayOf) */
+        for(let d = from; d <= x.last; d = addDays(d,1)){
           const total = (L.desk[d]||0) + (L.train[d]||0) + (L.phone[d]||0) + x.est;   /* commute work counts toward the day's limit too */
           if(total > Math.min(env.heavy, Math.max(level, x.est)) + EPS) continue;
           if(go ? env.isCommute(d) && (L[x.where][d]||0) + x.est <= env.commuteCap + EPS : (L.desk[d]||0) + x.est <= cap(d) + EPS){ day = d; break; }
         }
-        if(!day){ fit = false; day = x.last; }
+        if(!day){ fit = false; day = x.last; }   /* no room: its last day */
         const m = lane(x.where, day); L[m][day] = (L[m][day]||0) + x.est; after[key] = day; days.push(day);
       });
       return {days, fit};
@@ -442,6 +464,8 @@
         const overdue = dl && dl < today && y.t.due===today && m && (m.late || m.carried);
         if(dl && !overdue && (y.t.due > dl || (ses && y.t.due > lastDayOf(y.c, y.t) && x.t.due < dl))) out.push('past its deadline: '+k);
         if(!m) out.push('moved without being listed: '+k);
+        const first = firstDayOf(y.c, y.t);
+        if(first && y.t.due < first && y.t.due < x.t.due) out.push('moved before the class it follows: '+k);
       }
     });
     b.forEach((y,k)=>{ if(!a.has(k)) out.push('added '+k); });
@@ -456,6 +480,6 @@
     return [...touched];
   }
 
-  const api = {organizePlan, fillDays, setPlanDates, orderParts, deadlineRisks, organizeProblems, lastDayOf, sessionLast, pinHolds, undoMoves, placeOf, partInfo, PART_RE, deadlineOf, delivOf, isSession, workable, countsOn, addDays};
+  const api = {organizePlan, fillDays, setPlanDates, orderParts, deadlineRisks, organizeProblems, lastDayOf, sessionLast, firstDayOf, sessionFirst, pinHolds, undoMoves, placeOf, partInfo, PART_RE, deadlineOf, delivOf, isSession, workable, countsOn, addDays};
   if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Organizer = api;
 })(typeof window!=='undefined' ? window : globalThis);
