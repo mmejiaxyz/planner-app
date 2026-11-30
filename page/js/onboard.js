@@ -57,7 +57,7 @@ Start with "think": one or two sentences on what the documents are, what you fou
 
 Reply with JSON only:
 {"think":"...","questions":[],"info":["..."],"sessions":[{"weekday":"tue","start":"10:00","end":"12:00","room":"","title":"","from":"","to":"","except":[]}],"dates":[{"date":"YYYY-MM-DD","start":"","end":"","room":"","title":""}],"deliverables":[{"key":"d1","id":"","title":"...","date":"YYYY-MM-DD or null","weight":"","what":""}],"tasks":[{"did":"d1","title":"...","minutes":90,"where":"desk"}]}
-${books.length ? '\nBooks in the folder (not included, too long; plan readings from them when the documents name the pages, chapters or sections to read; leave a book out only when nothing says what part to read):\n'+books.map(b=>'- '+b).join('\n')+'\n' : ''}
+${books.length ? '\nFiles in the folder not included (books, or readings past the length limit; plan readings from them when the documents name the pages, chapters or sections to read; leave a book out only when nothing says what part to read):\n'+books.map(b=>'- '+b).join('\n')+'\n' : ''}
 ${SU.extra ? '\nAlso in the folder, not read (code projects, scenes, media; for context only, they are not readings):\n'+SU.extra+'\n' : ''}
 Documents:
 ${docs.length ? docs.map(d=>'=== '+d.name+' ===\n'+d.text).join('\n\n') : '(none)'}
@@ -143,10 +143,20 @@ async function setupRead(c, S, stage, alive){
   /* projects and media in the folder, one line each, so set up knows they exist without reading them */
   const fi = ((await APP.call('folderIndex', {folders}).catch(()=>null))||{}).folders || []; if(!alive()) return null;
   S.extra = folderIndexText(fi.map(f=>Object.assign({}, f, {docs:[]})), null, {other:5}).replace(/^## .*\n?/gm,'');
-  const docs = [], books = []; let used = 0;
-  (src.files||[]).filter(f=>!/^(Sessions|Reading notes)\//.test(f.name)).forEach(f=>{ const t = String(f.text||'');
-    if(t.length > BOOK_CHARS){ books.push(f.name+' (about '+Math.round(t.length/PAGE_CHARS)+' pages)'); return; }
-    if(used >= ONB_DOC_CHARS) return; const part = t.slice(0, ONB_DOC_CHARS - used); used += part.length; docs.push({name:f.name, text:part}); });
+  /* the syllabus and briefs first, then the shortest (30 Nov 2026: in file-name order four short readings filled the budget
+     and the syllabus was never read); identical copies once; what does not fit is named, never dropped without a word */
+  const docs = [], books = [], seen = new Set(); let used = 0;
+  const SYL = /syllab|syllabi|course (outline|plan|guide)|curricul|kursplan|modul|semesterplan|seminarplan|ablaufplan|programa|plan de estudio|brief|assignment|aufgabe|schedule|overview|handout|info/i;
+  const rank = f => SYL.test(f.name.split('/').pop()) ? 0 : 1;
+  (src.files||[]).filter(f=>!/^(Sessions|Reading notes)\//.test(f.name))
+    .map(f=>Object.assign({}, f, {text:String(f.text||'')}))
+    .sort((a,b)=>rank(a)-rank(b) || a.text.length-b.text.length)
+    .forEach(f=>{ const t = f.text, sig = t.length+'|'+t.slice(0,2000); if(t.trim() && seen.has(sig)) return; seen.add(sig);
+      if(t.trim().length < 200){ books.push(f.name+' (a scan, no text yet)'); return; }
+      const pages = Math.max(1, Math.round(t.length/PAGE_CHARS));
+      if(t.length > BOOK_CHARS){ books.push(f.name+' (about '+pages+' pages)'); return; }
+      if(used >= ONB_DOC_CHARS || (rank(f) && used + t.length > ONB_DOC_CHARS)){ books.push(f.name+' (about '+pages+' pages, not read)'); return; }
+      const part = t.slice(0, ONB_DOC_CHARS - used); used += part.length; docs.push({name:f.name, text:part}); });
   if(!docs.length && (src.scanned||[]).length && !String(S.paste||'').trim()) throw new Error('The documents are scans and are being read with OCR now. Try again in a minute.');
   stage('Claude Opus is reading');
   SU = S; const full = onbPrompt(c, docs, books), red = redact(full);
