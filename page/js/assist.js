@@ -190,7 +190,7 @@ function whatIfAct(b){
    Runs only when a reading is defined or a book is linked to it, never in the background. */
 const READ_RE = /^\s*(?:read|re-?read|skim|finish reading|lesen)\b/i;
 const PP_RE = /\s*\bpp?\.\s*[\dixvlc]+\s*(?:[–-]\s*[\dixvlc]+)?/i;
-const readBase = title => String(title).replace(PART_RE,'').replace(PP_RE,'').trim();
+const readBase = title => String(title).replace(PART_RE,'').replace(PP_RE,'').replace(/\s*\(\s*[,;]?\s*\)/g,'').replace(/\s{2,}/g,' ').trim();   /* "(pp. 55–94)" leaves no empty brackets */
 const readWant = title => readBase(title).replace(READ_RE,'').replace(/^\s*(?:the\s+)?(?:chapter|text|essay|reading)\s*(?:on|about|:)?\s*/i,'').trim();
 function readPace(cid){
   /* measured while reading (readtime.js, 27 Nov 2026): this course's own pace first, then finished readings, then all reading */
