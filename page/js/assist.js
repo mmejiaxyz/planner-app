@@ -240,7 +240,14 @@ async function bookRange(path, want, given){
   const info = await bookInfo(path); if(!info || info.error || !info.pages) return null;
   /* pages he (or the planner) named in the title win: "Read Hall pp. 151–165" */
   const m = given && /\bpp?\.\s*(\d{1,4})\s*[–-]\s*(\d{1,4})/i.exec(given), a = m && printedToPdf(info, +m[1]), b = m && printedToPdf(info, +m[2]);
-  const r = (a && b && b >= a ? {from:a, to:b, title:want, breaks:[]} : null) || outlineRange(info, want) || await modelRange(info, want); if(!r) return null;
+  /* set up writes "Author, Book, Chapter": the chapter alone, or the title after the author, is tried in the contents too */
+  const segs = String(want).split(/\s*,\s*/).filter(Boolean), tries = [want, segs.slice(1).join(', '), segs.length > 2 ? segs[segs.length-1] : ''].filter((x,i,a)=>x && a.indexOf(x)===i);
+  let r = a && b && b >= a ? {from:a, to:b, title:want, breaks:[]} : null;
+  for(const w of tries){ if(r) break; r = outlineRange(info, w); }
+  /* an article or a chapter on its own (30 Nov 2026: a 13-page article was looked up in its own contents and not found):
+     a short file with no matching contents entry is the reading, whole */
+  if(!r && !m && info.pages <= 60) r = {from:1, to:info.pages, title:want, breaks:(info.outline||[]).filter(x=>x.page > 1).map(x=>x.page)};
+  if(!r) r = await modelRange(info, segs.length > 2 ? segs[segs.length-1] : want); if(!r) return null;
   return Object.assign(r, {info});
 }
 /* Sizing for one reading: the task and its sibling parts (existing, in part order) or the new parts in p.tasks. */

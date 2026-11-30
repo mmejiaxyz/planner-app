@@ -29,13 +29,28 @@ const fileWords = n => String(n).toLowerCase().replace(/\.[a-z0-9]+$/,'').split(
 /* A file matches a task when two title words match, or one that is capitalized in the task (an author or a book name, not the first word). */
 const CTX = {};
 const folderOf = c => c.folder || CTX[c.id] || '';
+/* Syllabi, briefs and schedules: read first by set up, never matched to a reading */
+const SYL_RE = /syllab|course (outline|plan|guide)|curricul|kursplan|modulhandbuch|semesterplan|seminarplan|ablaufplan|programa|plan de estudio|brief|assignment|aufgabe|schedule|overview|handout/i;
 function pdfsFor(c,t){
   const fs = FILES[c.id]||[]; if(!fs.length) return [];
   /* files linked to the task (t.files: names in the course folder, set when filing or from "Add to the plan") come first */
   const linked = (Array.isArray(t.files) ? t.files : []).filter(f=>fs.includes(f));
-  const tw = new Set(fileWords(t.title));
-  const proper = new Set(String(t.title).split(/[^\p{L}]+/u).slice(1).filter(w=>/^\p{Lu}/u.test(w)).map(w=>w.toLowerCase()));
-  return linked.concat(fs.filter(f=>!linked.includes(f) && (()=>{ const hit = [...new Set(fileWords(f))].filter(w=>tw.has(w)); return hit.length>=2 || hit.some(w=>proper.has(w)); })()));
+  /* then the best matches (30 Nov 2026: a set-up's readings took the first file sharing any capitalized word, so a reading on
+     "… Cinema" opened another author's "… cinema" file and a book chapter the syllabus). The author (the name before the
+     first comma, "Read Author, …") counts even when short; a word in many file names weighs little; one capitalized word
+     alone is enough only when it is half the title's words; syllabi are never a reading's file. */
+  const title = String(t.title), tw = new Set(fileWords(title));
+  const author = ((/^\s*\S+\s+([^,]{2,40}),/u.exec(title)||[])[1]||'').toLowerCase().split(/[^\p{L}]+/u).filter(w=>w.length>=3);
+  author.forEach(w=>tw.add(w));
+  const proper = new Set(title.split(/[^\p{L}]+/u).slice(1).filter(w=>/^\p{Lu}/u.test(w)).map(w=>w.toLowerCase()));
+  const words = f => new Set(String(f).toLowerCase().replace(/\.[a-z0-9]+$/,'').split(/[^\p{L}]+/u).filter(w=>w.length>=3));
+  const df = {}; fs.forEach(f=>fileWords(f).concat([...words(f)].filter(w=>author.includes(w))).forEach(w=>{ df[w] = (df[w]||0)+1; }));
+  const reading = /^\s*(?:read|re-?read|skim|finish reading|lesen)\b/i.test(title);
+  const scored = fs.filter(f=>!linked.includes(f) && !(reading && SYL_RE.test(f.split('/').pop()))).map(f=>{
+    const ws = words(f), hit = [...tw].filter(w=>ws.has(w) && (w.length>=5 || author.includes(w))), by = hit.some(w=>author.includes(w));
+    const ok = by || hit.length>=2 || (hit.some(w=>proper.has(w)) && hit.length*2 >= tw.size);
+    return {f, ok, s:(by?3:0) + hit.reduce((s,w)=>s+1/(df[w]||1),0)}; }).filter(x=>x.ok).sort((a,b)=>b.s-a.s);
+  return linked.concat(scored.map(x=>x.f));
 }
 /* Matching PDFs open from a button on the task's title line, like "Join Zoom".
    On the phone the files are the ones the Mac lists in its snapshot (PFILES, sync.js); a file is named "phone:<course>|<file>"

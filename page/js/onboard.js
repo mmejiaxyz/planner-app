@@ -23,7 +23,7 @@ const ONB_SCHEMA = (()=>{ const S = {type:'string'}, N = {type:'number'}, A = it
     sessions:A(obj({weekday:{type:'string', enum:['mon','tue','wed','thu','fri','sat','sun']}, start:S, end:S, room:S, title:S, from:S, to:S, except:A(S)})),
     dates:A(obj({date:S, start:S, end:S, room:S, title:S})),
     deliverables:A(obj({key:S, id:S, title:S, date:{type:['string','null']}, week:{type:['number','null']}, assigned:{type:'boolean'}, weight:S, what:S})),
-    tasks:A(obj({did:S, title:S, minutes:N, where:{type:'string', enum:['desk','train','phone']}}))}); })();
+    tasks:A(obj({did:S, title:S, file:S, minutes:N, where:{type:'string', enum:['desk','train','phone']}}))}); })();
 
 function onbPrompt(c, docs, books){
   const mode = (ONB_MODES.find(m=>m[0]===SU.mode)||[])[1] || 'not said';
@@ -50,14 +50,14 @@ What to report:
    Readings numbered by week or session without dates ("Week 2: …", folders "Week 1", "Week 2"): one deliverable per week, titled with its topic, "week" its number, "date" null; the planner puts it before that week's class. A reading list counts as documents: every text listed for a week is its own task "Read <author>, <title>, <chapter or pages>", one task per chapter or section ("Introduction and Chapters 1 and 3" is three tasks: "Read Haraway, TechnoFeminism, Introduction", "… Chapter 1", "… Chapter 3"); the planner finds the pages in the book and sizes them.
    Readings shared out among students in class ("readings will be divided between individuals or groups"): still one deliverable per week, with "assigned": true and every text of that week in "what", and no reading tasks for it: the planner adds a task to write down which ones are his after the class where they are shared out. Readings everyone reads are never "assigned".
    A deliverable held or handed in at a numbered class ("presentations at the 4th session", "in week 4") gets "week" with that number and "date" null; one with a date given later ("the essay is due later") has "date" null and no "week".
-3. "tasks": the first steps for each deliverable, in order, 2 to 6 each, unless already planned above. Weekly work (a journal entry or an exercise sheet every week) is one task per week, titled with its week ("Write the journal entry for week of 26 Nov"), up to the deliverable's date. Short, start with a verb, concrete, in English. "did" is the deliverable's key or id. "minutes" is your honest estimate of the whole step. "where": "train" = laptop without internet, "phone" = reading or rehearsing in the metro, "desk" = at home with internet. Readings with pages: "Read <text> (pp. x–y)". Do not split steps into parts and do not pick days: the planner does both.
+3. "tasks": the first steps for each deliverable, in order, 2 to 6 each, unless already planned above. Weekly work (a journal entry or an exercise sheet every week) is one task per week, titled with its week ("Write the journal entry for week of 26 Nov"), up to the deliverable's date. Short, start with a verb, concrete, in English. "did" is the deliverable's key or id. "minutes" is your honest estimate of the whole step. "where": "train" = laptop without internet, "phone" = reading or rehearsing in the metro, "desk" = at home with internet. Readings with pages: "Read <text> (pp. x–y)". A reading gets "file": the ref from the index of the file that holds it (an article, or the book a chapter is in), "" when no file in the index holds it; never the syllabus or another text. Do not split steps into parts and do not pick days: the planner does both.
 4. "info": up to 6 short lines the planner should remember: grading, attendance rule, how and where to submit, late policy, language. People by role only (the professor, the tutor).
 5. "questions": only what the documents do not say and the planner needs, at most 3 (when the answer is one of a few choices, end the question with them in brackets: "Is the essay due before or after the break? [Before | After]"): when it meets (if it meets and no times are found), what has to be handed in and when (if nothing is found), and the date of a deliverable that has none (one question for all of them). If the documents or the answers already say it, do not ask.
 Start with "think": one or two sentences on what the documents are, what you found and what is missing.
 
 Reply with JSON only:
-{"think":"...","questions":[],"info":["..."],"sessions":[{"weekday":"tue","start":"10:00","end":"12:00","room":"","title":"","from":"","to":"","except":[]}],"dates":[{"date":"YYYY-MM-DD","start":"","end":"","room":"","title":""}],"deliverables":[{"key":"d1","id":"","title":"...","date":"YYYY-MM-DD or null","weight":"","what":""}],"tasks":[{"did":"d1","title":"...","minutes":90,"where":"desk"}]}
-${books.length ? '\nFiles in the folder not included (books, or readings past the length limit; plan readings from them when the documents name the pages, chapters or sections to read; leave a book out only when nothing says what part to read):\n'+books.map(b=>'- '+b).join('\n')+'\n' : ''}
+{"think":"...","questions":[],"info":["..."],"sessions":[{"weekday":"tue","start":"10:00","end":"12:00","room":"","title":"","from":"","to":"","except":[]}],"dates":[{"date":"YYYY-MM-DD","start":"","end":"","room":"","title":""}],"deliverables":[{"key":"d1","id":"","title":"...","date":"YYYY-MM-DD or null","weight":"","what":""}],"tasks":[{"did":"d1","title":"...","file":"F3","minutes":90,"where":"desk"}]}
+${books.length ? '\nIndex of the folder (F1, F2…: use these refs; files "given in full" are under Documents, the others are not included; a reading list may name a text by author or title, find it here by its name or opening line):\n'+books.map(b=>'- '+b).join('\n')+'\n' : ''}
 ${SU.extra ? '\nAlso in the folder, not read (code projects, scenes, media; for context only, they are not readings):\n'+SU.extra+'\n' : ''}
 Documents:
 ${docs.length ? docs.map(d=>'=== '+d.name+' ===\n'+d.text).join('\n\n') : '(none)'}
@@ -98,7 +98,7 @@ function onbProposal(c, raw, provider){
     const t2 = wk ? 'Session '+fmt(wk,{day:'numeric', month:'short'})+' · '+(title.replace(/^(week|woche|semana|session|sitzung|sesi[oó]n)\s*\d+\s*[:·—–-]?\s*/i,'') || title) : title;
     dls.push({key:k, course:c.id, title:t2, date:validDate(d.date) ? d.date : wk, note});
     if(d.assigned===true) assigned.push({key:k, date:validDate(d.date) ? d.date : wk, topic:t2.replace(/^Session [^·]*·\s*/,'')}); });
-  const tasks = arr(raw.tasks).map(t=>({course:c.id, did: keys[str(t.did)] || (real(str(t.did)) ? str(t.did) : ''), title:str(t.title).trim(), minutes:Number(t.minutes)||60, stated:false, where:['desk','train','phone'].includes(t.where) ? t.where : 'desk', note:''})).filter(t=>t.title && !drop.has(t.did));
+  const tasks = arr(raw.tasks).map(t=>({course:c.id, did: keys[str(t.did)] || (real(str(t.did)) ? str(t.did) : ''), title:str(t.title).trim(), file:str(t.file).trim(), minutes:Number(t.minutes)||60, stated:false, where:['desk','train','phone'].includes(t.where) ? t.where : 'desk', note:''})).filter(t=>t.title && !drop.has(t.did));
   /* weekly work ("journal entry for week of 26 Nov") cannot be done before its week: it goes on the day after that week's class
      (or the week's first day without one) and is pinned there; a week with no class gets none when the course has classes
      (19 Nov 2026 test: all eleven weekly entries were placed in November, and two fell in the Christmas weeks without class) */
@@ -143,23 +143,26 @@ async function setupRead(c, S, stage, alive){
   /* projects and media in the folder, one line each, so set up knows they exist without reading them */
   const fi = ((await APP.call('folderIndex', {folders}).catch(()=>null))||{}).folders || []; if(!alive()) return null;
   S.extra = folderIndexText(fi.map(f=>Object.assign({}, f, {docs:[]})), null, {other:5}).replace(/^## .*\n?/gm,'');
-  /* the syllabus and briefs first, then the shortest (30 Nov 2026: in file-name order four short readings filled the budget
-     and the syllabus was never read); identical copies once; what does not fit is named, never dropped without a word */
-  const docs = [], books = [], seen = new Set(); let used = 0;
-  const SYL = /syllab|syllabi|course (outline|plan|guide)|curricul|kursplan|modul|semesterplan|seminarplan|ablaufplan|programa|plan de estudio|brief|assignment|aufgabe|schedule|overview|handout|info/i;
-  const rank = f => SYL.test(f.name.split('/').pop()) ? 0 : 1;
+  /* An index of the folder first (30 Nov 2026, the user's question: "should the first thing we do be an index? so that claude can see
+     what to even read"). Before, files went in whole in name order: four short readings filled the budget and the syllabus was
+     never read. Now the syllabus and briefs (SYL_RE) go in whole, then other short files (handouts) while there is room; every
+     file is in the index with a ref (F1, F2…), its length and its opening line, so the model names the file each reading is in
+     and code never guesses it from the title. Identical copies once. */
+  const docs = [], index = [], seen = new Set(), own = FILES[c.id] || []; let used = 0;
+  FREFS = [];
+  const ref = f => { if(!own.includes(f.name)) return ''; FREFS.push({course:c.id, file:f.name}); return 'F'+FREFS.length; };
+  const rank = f => SYL_RE.test(f.name.split('/').pop()) ? 0 : 1;
   (src.files||[]).filter(f=>!/^(Sessions|Reading notes)\//.test(f.name))
     .map(f=>Object.assign({}, f, {text:String(f.text||'')}))
     .sort((a,b)=>rank(a)-rank(b) || a.text.length-b.text.length)
     .forEach(f=>{ const t = f.text, sig = t.length+'|'+t.slice(0,2000); if(t.trim() && seen.has(sig)) return; seen.add(sig);
-      if(t.trim().length < 200){ books.push(f.name+' (a scan, no text yet)'); return; }
-      const pages = Math.max(1, Math.round(t.length/PAGE_CHARS));
-      if(t.length > BOOK_CHARS){ books.push(f.name+' (about '+pages+' pages)'); return; }
-      if(used >= ONB_DOC_CHARS || (rank(f) && used + t.length > ONB_DOC_CHARS)){ books.push(f.name+' (about '+pages+' pages, not read)'); return; }
-      const part = t.slice(0, ONB_DOC_CHARS - used); used += part.length; docs.push({name:f.name, text:part}); });
+      const r = ref(f), pages = Math.max(1, Math.round(t.length/PAGE_CHARS)), open = t.replace(/\s+/g,' ').trim().slice(0,160);
+      const whole = t.trim().length >= 200 && t.length <= BOOK_CHARS && used < ONB_DOC_CHARS && (!rank(f) || (t.length <= 4*PAGE_CHARS && used + t.length <= ONB_DOC_CHARS));
+      index.push((r ? r+' ' : '')+f.name+' · '+(t.trim().length < 200 ? 'a scan, no text yet' : 'about '+pages+' page'+(pages===1?'':'s'))+(whole ? ' · given in full below' : open.length > 20 ? ' · begins: '+open : ''));
+      if(whole){ const part = t.slice(0, ONB_DOC_CHARS - used); used += part.length; docs.push({name:(r ? r+' ' : '')+f.name, text:part}); } });
   if(!docs.length && (src.scanned||[]).length && !String(S.paste||'').trim()) throw new Error('The documents are scans and are being read with OCR now. Try again in a minute.');
   stage('Claude Opus is reading');
-  SU = S; const full = onbPrompt(c, docs, books), red = redact(full);
+  SU = S; const full = onbPrompt(c, docs, index), red = redact(full);
   const r = await APP.call('llm', {prompt: full, remotePrompt: red.text, schema: ONB_SCHEMA, order: llmOrder(), model:'opus'});   /* Opus since 24 Nov 2026 (the user's choice): set up is rare and reads long documents */
   if(!alive()) return null;
   if(!r.text) throw new Error('No model answered. '+(r.errors||[]).join(' · '));
