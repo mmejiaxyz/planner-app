@@ -84,9 +84,23 @@ async function hcProgress(doc){
   if(doc.hc.pages > 1) n = Math.min(n, doc.hc.pages - 1);
   if(!n || n <= (doc.hc.sent||0)) return;
   try{
-    await hcCall('mutation ($id: Int!, $p: Int) { update_user_book_read(id: $id, object: {progress_pages: $p}) { error } }', {id:doc.hc.read, p:n});
+    const r = await hcCall('mutation ($id: Int!, $p: Int) { update_user_book_read(id: $id, object: {progress_pages: $p}) { error } }', {id:doc.hc.read, p:n});
+    if(r.update_user_book_read && r.update_user_book_read.error) throw new Error(r.update_user_book_read.error);   /* not counted as sent, so it is tried again */
     doc.hc.sent = n; rtSave(doc);
   }catch(e){ HC.error = e.message; }
+}
+/* Every linked book whose pages read went past what Hardcover has (1 Dec 2026, his report: "Hardcover not updating my
+   currently reading" after pages were added outside a reading session): run on load and whenever reading records change,
+   at most once a minute, one book at a time. */
+let hcSyncAt = 0, hcSyncT = 0;
+function hcSyncAll(){
+  if(PHONE || !IN_APP) return;
+  clearTimeout(hcSyncT);
+  const wait = Math.max(5000, hcSyncAt + 60000 - Date.now());
+  hcSyncT = setTimeout(async ()=>{
+    hcSyncAt = Date.now();
+    for(const d of Object.values(READS)) if(d.hc && d.hc.read && d.hc.status!==3) await hcProgress(d);
+  }, wait);
 }
 async function hcFinish(){
   const doc = hcDoc(); if(!doc || !doc.hc || !doc.hc.ub) return;
