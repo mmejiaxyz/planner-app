@@ -1012,9 +1012,9 @@ final class Reader: NSObject {
     }
     /// Every highlight and underline with its line rects in the reading version's page space (sizes: the page sizes),
     /// so the page can show them in the text. Preview's marks keep one rect per line in their quadrilateral points.
-    func markList(sizes: [[Double]]) -> [[String: Any]] {
+    func markList(sizes: [[Double]], text: Bool = false) -> [[String: Any]] {
         guard let d = view.document else { return [] }
-        return Reader.marks(in: d, sizes: sizes)
+        return Reader.marks(in: d, sizes: sizes, notes: text)
     }
     /// The same list for any document, with each mark's text; notes too when asked (the phone's reading versions carry them,
     /// so the phone shows the Mac's marks without a copy of the PDF).
@@ -2462,7 +2462,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             return reader.markRects(page: a["page"] as? Int ?? 0, rects: a["rects"] as? [[Double]] ?? [], size: a["size"] as? [Double] ?? [], text: a["text"] as? String ?? "", kind: a["kind"] as? String ?? "highlight")
         case "readerUnmarkName":
             return reader.unmarkName(page: a["page"] as? Int ?? 0, name: a["name"] as? String ?? "", rects: a["rects"] as? [[Double]] ?? [], size: a["size"] as? [Double] ?? [])
-        case "readerMarkList": return ["marks": reader.markList(sizes: a["sizes"] as? [[Double]] ?? [])]
+        case "readerMarkList": return ["marks": reader.markList(sizes: a["sizes"] as? [[Double]] ?? [], text: a["text"] as? Bool ?? false)]   // text: each mark's words (Export highlights)
         case "ereaderBooks":   // the e-reader catalog's books (Ereader.swift, library.js)
             Reading.shared.bridge = self
             return Ereader.shared.set(a["books"] as? [[String: Any]] ?? [])

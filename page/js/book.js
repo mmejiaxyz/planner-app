@@ -9,7 +9,7 @@
      the phone, are shown in the text (readerMarkList), underlines too.
    - Explain opens a 540 px panel on the right (one column then, the passage stays in view): a session with Claude through
      helpAsk (reader.js rdSend). Each Explain is a topic in the same session. Define is a small card at the word (Haiku).
-   - ☰: contents, Original page (⌥P: the native PDF view, as before), Reading notes (⌥N: Wrap up), Open in Preview. Aa: size
+   - ☰: contents, Original page (⌥P: the native PDF view, as before), Reading notes (⌥N: Wrap up), Export highlights (Markdown into Reading notes), Open in Preview. Aa: size
      and theme. Find (⌘F).
    - A PDF without a reading version yet opens as the original page with a note, and switches to the text when it is ready.
    On the iPhone (handoff step 5, 25 Nov 2026; Figma frames 21–30) the same view, phone-sized: the text scrolls as an
@@ -611,6 +611,7 @@ function bkMenuHTML(){
   } else if(READ.bkState) h += '<div class="bk-ml mono">READING VERSION</div><div class="bk-mstate">'+esc(bkStateLine() || 'Not made yet.')+'</div><div class="bk-rule"></div>';
   h += (READ.book ? '<button class="bk-mi" data-bk="toggle"><span>'+(READ.mode==='page' ? 'Text' : 'Original page')+'</span><span class="mono faint">⌥P</span></button>' : '')
     + '<button class="bk-mi" data-bk="notes"><span>Reading notes</span><span class="mono faint">⌥N</span></button>'
+    + (IN_APP && !PHONE && READ.book ? '<button class="bk-mi" data-bk="export"><span>Export highlights</span></button>' : '')
     + '<button class="bk-mi" data-bk="preview"><span>Open in Preview</span></button>'
     + (IN_APP && !PHONE ? '<button class="bk-mi" data-bk="hc"><span>Hardcover…</span></button>' : '')+'</div>';
   return h;
@@ -847,6 +848,46 @@ function bkClosePanel(){
   if(READ.mode==='text' && READ.book){ const a = READ.anchor; bkFlow(); if(a) bkGo(a); }
   bkRender();
 }
+/* Export highlights (1 Dec 2026): every highlight, underline and note in this PDF (made on the Mac, the iPhone or imported
+   from the e-reader) as a Markdown file in the course's Reading notes, in book order under their chapter, with the printed
+   page. The words are the mark's own (what was selected, or the PDF's text under it); a Mac app without that gives the
+   reading version's words. One mark over a page break is one quote. */
+function bkExportText(list){
+  const d = READ.book, groups = new Map();
+  list.forEach((m,i)=>{ const k = m.kind+'|'+(m.name || 'u'+i); if(!groups.has(k)) groups.set(k, []); groups.get(k).push(m); });
+  const items = [...groups.values()].map(ms=>{
+    const rs = []; ms.forEach(m=>(m.rects||[]).forEach(r=>bkRectToRanges(m.page, r).forEach(x=>rs.push(x))));
+    rs.sort((a,c)=>a.b-c.b || a.s-c.s);
+    const first = ms.slice().sort((a,c)=>a.page-c.page || ((a.rects[0]||[])[1]||0)-((c.rects[0]||[])[1]||0))[0];
+    const own = ms.map(m=>m.text||'').find(t=>t.trim()) || '';
+    const words = bkMerge(rs.map(r=>Object.assign({kind:'', name:''}, r))).map(r=>d.blocks[r.b].t.slice(r.s, r.e)).join(' ');
+    const note = first.kind==='note';
+    return {b:rs.length ? rs[0].b : -1, s:rs.length ? rs[0].s : 0, pg:first.page, note:note ? own : '', text:(note ? words : own || words).replace(/\s+/g,' ').trim()};
+  }).filter(x=>x.text || x.note).sort((a,c)=>a.pg-c.pg || a.b-c.b || a.s-c.s);
+  let out = '', chap = null;
+  items.forEach(x=>{
+    let name = ''; for(let i = x.b; i >= 0; i--){ const b = d.blocks[i]; if(b.k==='chap' || b.k==='h'){ name = b.t.trim(); break; } }
+    if(name !== chap){ chap = name; if(name) out += '## '+name+'\n\n'; }
+    if(x.text) out += '> '+x.text+'\n\n';
+    if(x.note) out += 'Note: '+x.note.replace(/\s+/g,' ').trim()+'\n\n';
+    out += 'p. '+bkLabel(x.pg)+'\n\n';
+  });
+  return {n:items.length, text:out};
+}
+async function bkExport(){
+  if(!READ || !READ.book) return;
+  let list = [];
+  try{ list = (await APP.call('readerMarkList', {sizes:READ.book.sizes, text:true})).marks || []; }catch(e){ READ.note = 'Could not read the marks: '+e.message; return bkFoot(); }
+  const c = cById(READ.cid), r = bkExportText(list);
+  if(!r.n){ READ.note = 'No highlights in this PDF yet.'; return bkFoot(); }
+  if(!c){ READ.note = 'Open this PDF from a course or task to export it.'; return bkFoot(); }
+  const head = '# '+rdName()+'\n'+c.short+' · highlights exported '+TODAY+' · '+r.n+(r.n===1?' passage':' passages')+'\n\n';
+  try{
+    const w = await APP.call('helpWrite', {name:c.short, sub:'Reading notes', file:rdName().slice(0,70)+' highlights '+TODAY+'.md', text:head+r.text});
+    READ.note = 'Exported '+r.n+' highlights to '+(w.path||'Documents/Planner/'+c.short).replace(/^.*\/Documents\//,'Documents/')+'/Reading notes.';
+  }catch(e){ READ.note = 'Could not export: '+e.message; }
+  bkFoot();
+}
 function bkNotes(){
   if(!READ) return;
   READ.panel = 'notes'; READ.pop = null;
@@ -1014,6 +1055,7 @@ document.addEventListener('click', e=>{
   else if(a==='toggle' || a==='text'){ READ.pop = null; bkToggle(); }
   else if(a==='orig'){ READ.page = +b.dataset.pg || READ.page; bkMode('page'); }
   else if(a==='notes') bkNotes();
+  else if(a==='export'){ READ.pop = null; bkRender(); bkExport(); }
   else if(a==='hc' && typeof hcOpen==='function') hcOpen();
   else if(a==='preview'){ READ.pop = null; APP.call('readerPreview').catch(()=>{}); bkRender(); }
   else if(a==='smaller' || a==='bigger'){ const p = bkPref(), i = Math.max(0, BK_SIZES.indexOf(p.size)), n = BK_SIZES[Math.max(0, Math.min(BK_SIZES.length-1, i + (a==='bigger'?1:-1)))]; bkRestyle({size:n}); }
