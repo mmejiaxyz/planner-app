@@ -130,7 +130,8 @@ document.addEventListener('click', e=>{
   else return;
   save(c); render();
 });
-document.addEventListener('toggle', e=>{ const g = e.target; if(g.classList && g.classList.contains('cgroup')){ const k = 'closed:'+g.dataset.key.slice(6); g.open ? openKeys.delete(k) : openKeys.add(k); } }, true);
+document.addEventListener('toggle', e=>{ const g = e.target; if(g.classList && g.classList.contains('cgroup')){ const k = 'closed:'+g.dataset.key.slice(6); g.open ? openKeys.delete(k) : openKeys.add(k); }
+  else if(g.dataset && /^(archived|arch:)/.test(g.dataset.key||'')) g.open ? openKeys.add(g.dataset.key) : openKeys.delete(g.dataset.key); }, true);
 document.addEventListener('change', e=>{
   const el = e.target;
   if(el.dataset && el.dataset.tdl){ const [cid,tid] = el.dataset.tdl.split('|'); const msg = taskDeadline(cid, tid, el.value); if(msg){ compose.done = msg; if(typeof flToast==='function') flToast(msg); render(); } return; }
@@ -194,7 +195,7 @@ setInterval(checkDay, 60000); window.addEventListener('focus', checkDay); docume
   dbh.collection('courses').onSnapshot(snap=>{
     clearTimeout(timer);
     const all = docsOf(snap).map(dataOf).map(c=>Object.assign({tasks:[],deliverables:[]},c)).sort((a,b)=>(a.order||0)-(b.order||0));
-    REMOVED = all.filter(c=>c.removed); courses = all.filter(c=>!c.removed);
+    REMOVED = all.filter(c=>c.removed); ARCHIVED = all.filter(c=>c.archived && !c.removed); courses = all.filter(c=>!c.removed && !c.archived);
     migrate(courses).forEach(save);
     /* Personal admin that belongs to no course (scholarships, applications, forms, offices) has its own project, so its
        deadlines are kept like any other (19 Nov 2026: "Apply for the scholarship before 15 Dec" lost its deadline and fell on today). */

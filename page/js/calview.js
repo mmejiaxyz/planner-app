@@ -105,7 +105,7 @@ function cvTerm(a){
 const CV_SHADES = ['var(--l8)','var(--l7)','var(--l6)','var(--l5)','var(--l4)','var(--l3)','var(--g6)','var(--g4)','var(--g3)','var(--l2)','var(--g5)','var(--l1)'];
 function cvTermChart(from, to, work){
   const weeks = []; for(let w = monday(from); w <= to; w = addDays(w,7)) weeks.push(w);
-  const cs2 = courses.filter(c=>(c.tasks||[]).length).map(c=>({c, row:weeks.map(w=>(c.tasks||[]).filter(t=>t.due && t.due>=w && t.due<addDays(w,7)).reduce((s,t)=>s+(Number(t.est)||0),0))}))
+  const cs2 = courses.concat(ARCHIVED).filter(c=>(c.tasks||[]).length).map(c=>({c, row:weeks.map(w=>(c.tasks||[]).filter(t=>t.due && t.due>=w && t.due<addDays(w,7)).reduce((s,t)=>s+(Number(t.est)||0),0))}))
     .map(x=>Object.assign(x,{sum:x.row.reduce((a,b)=>a+b,0)})).filter(x=>x.sum>0).sort((a,b)=>b.sum-a.sum);
   const loads = weeks.map(w=>cvWeekLoad(w, work)), cal = loads.map(l=>l.c);
   const workW = weeks.map((_,i)=>cs2.reduce((s,x)=>s+x.row[i],0)), tot = workW.map((v,i)=>v+cal[i]);

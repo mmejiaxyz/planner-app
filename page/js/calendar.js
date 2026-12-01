@@ -114,7 +114,7 @@ async function refreshExternal(){
   await groupFolders();
   /* every course has its folder in Documents/Planner (made if missing; sessions and reading notes go there). Courses without
      a linked folder of their own use it as the course folder. */
-  for(const c of courses){ try{ const p = (await APP.call('helpFolder', {name:c.short})).path; if(!c.folder) CTX[c.id] = p; }catch(e){} const f = folderOf(c); if(f){ try{ FILES[c.id] = (await APP.call('listFiles', {path:f})).files||[]; }catch(e){ FILES[c.id] = []; } } }
+  for(const c of courses.concat(ARCHIVED)){ try{ const p = (await APP.call('helpFolder', {name:c.short})).path; if(!c.folder) CTX[c.id] = p; }catch(e){} const f = folderOf(c); if(f){ try{ FILES[c.id] = (await APP.call('listFiles', {path:f})).files||[]; }catch(e){ FILES[c.id] = []; } } }
   autoLink();
   if(typeof bkAhead==='function') bkAhead();   /* reading versions of course PDFs, made ahead of time (book.js) */
   try{ BRAIN = (await APP.call('brainList')).filter(m=>m && m.id && !String(m.id).startsWith('_')).map(m=>Object.assign(m,{topics:(m.topics||[]).filter(x=>typeof x==='string')})); }catch(e){}

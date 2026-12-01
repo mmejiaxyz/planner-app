@@ -247,7 +247,7 @@ function viewCourses(){
     if(groupOf(c)!==lastGroup){ if(lastGroup!==null) h += '</details>'; lastGroup = groupOf(c); const n = ordered.filter(x=>groupOf(x)===lastGroup).length; h += '<details class="cgroup" data-key="group:'+esc(lastGroup)+'"'+(openKeys.has('closed:'+lastGroup)?'':' open')+'><summary class="ghead"><h2>'+esc(lastGroup)+' <span class="muted">· '+n+'</span></h2>'+(GROUPS[lastGroup]?'<span class="muted">'+esc(GROUPS[lastGroup])+'</span>':'')+'</summary>'; }
     const ds = (c.deliverables||[]).slice().sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));
     const ts = c.tasks||[]; const done = ts.filter(t=>t.status==='done').length;
-    h += '<div class="course"><div class="chead"><h3>'+esc(c.short)+((c.kind||'course')==='project'?' <span class="kind">Project</span>':'')+'</h3><span class="muted mono" style="font-size:15px">'+done+' / '+ts.length+' done'+(IN_APP ? ' · <button class="lnk" data-obopen="'+esc(c.id)+'">'+(c.onboarded ? 'Set up again' : 'Set up')+'</button> · <button class="lnk" data-cremove="'+esc(c.id)+'" title="Take it off the plan. Its tasks and folder are kept; Restore brings it back.">Remove</button>' : '')+'</span></div>'+filesFold(c)
+    h += '<div class="course"><div class="chead"><h3>'+esc(c.short)+((c.kind||'course')==='project'?' <span class="kind">Project</span>':'')+'</h3><span class="muted mono" style="font-size:15px">'+done+' / '+ts.length+' done'+(IN_APP ? ' · <button class="lnk" data-obopen="'+esc(c.id)+'">'+(c.onboarded ? 'Set up again' : 'Set up')+'</button> · <button class="lnk" data-carchive="'+esc(c.id)+'" title="Finished: take it off the plan and keep it under Archived.">Archive</button> · <button class="lnk" data-cremove=""'+esc(c.id)+'" title="Take it off the plan. Its tasks and folder are kept; Restore brings it back.">Remove</button>' : '')+'</span></div>'+filesFold(c)
       + (c.info ? '<details class="fold cnotes" data-key="notes:'+esc(c.id)+'"'+(openKeys.has('notes:'+c.id)?' open':'')+'><summary>Course notes</summary><div class="pch">'+esc(c.info).replace(/\n/g,'<br>')+'</div></details>' : '');
     let axis='';
     h += '<ol class="cells">';
@@ -279,8 +279,35 @@ function viewCourses(){
     h += '</div>';
   });
   if(lastGroup!==null) h += '</details>';
+  if(ARCHIVED.length) h += archivedFold();
   if(IN_APP && REMOVED.length) h += '<details class="fold files removedc"><summary>Removed <span class="muted">· '+REMOVED.length+'</span></summary><ul class="flist">'+REMOVED.map(c=>'<li>'+esc(c.short)+' <span class="faint">· '+(c.tasks||[]).length+' tasks · removed '+esc(fmtShort(c.removed))+'</span> · <button class="lnk" data-crestore="'+esc(c.id)+'">Restore</button></li>').join('')+'</ul></details>';
   return h;
+}
+/* Archived: each finished course folds open to its deliverables (date, done / total), read only; Unarchive puts it back on the plan. */
+function archivedFold(){
+  const key = 'archived', open = openKeys.has(key);
+  const li = c => { const ts = c.tasks||[], dn = ts.filter(t=>t.status==='done').length, k = 'arch:'+c.id;
+    const ds = (c.deliverables||[]).slice().sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));
+    return '<li><details data-key="'+esc(k)+'"'+(openKeys.has(k)?' open':'')+'><summary>'+esc(c.short)+' <span class="faint">· '+dn+' / '+ts.length+' tasks done · archived '+esc(fmtShort(c.archived))+'</span>'
+      + (IN_APP ? ' · <button class="lnk" data-cunarchive="'+esc(c.id)+'">Unarchive</button>' : '')+'</summary>'
+      + (ds.length ? '<ul class="flist">'+ds.map(d=>{ const dt = ts.filter(t=>t.did===d.id), dd = dt.filter(t=>t.status==='done').length;
+          return '<li>'+esc(d.title)+' <span class="faint">· '+(d.date?esc(fmtShort(d.date)):'no date')+' · '+dd+' / '+dt.length+(delivDone(d)?' · marked done':'')+'</span></li>'; }).join('')+'</ul>' : '<div class="empty">No deliverables.</div>')
+      + '</details></li>'; };
+  return '<details class="fold files archivedc" data-key="'+key+'"'+(open?' open':'')+'><summary>Archived <span class="muted">· '+ARCHIVED.length+'</span></summary><ul class="flist">'+ARCHIVED.map(li).join('')+'</ul></details>';
+}
+/* Archive (1 Dec 2026): a finished course leaves the plan like a removed one, but is kept as history. Open tasks are left as
+   they are (not ticked); with any open, it takes two clicks that name them. */
+function archiveCourse(id){
+  const c = cById(id); if(!c) return;
+  c.archived = TODAY; save(c);
+  courses = courses.filter(x=>x!==c); ARCHIVED.push(c);
+  if(compose.setup && compose.setup.cid===id) compose = freshCompose();
+  if(fCourse===id) fCourse = '';
+}
+function unarchiveCourse(id){
+  const c = ARCHIVED.find(x=>x.id===id); if(!c) return;
+  delete c.archived; ARCHIVED = ARCHIVED.filter(x=>x!==c);
+  courses.push(c); courses.sort((a,b)=>(a.order||0)-(b.order||0)); save(c);
 }
 /* Remove takes two clicks (like a task's Remove). The course stays in plan.json with `removed`, so Restore brings it back. */
 function removeCourse(id){
@@ -300,6 +327,13 @@ document.addEventListener('click', e=>{
   if(r){ e.preventDefault();
     if(!r.dataset.sure){ const c = cById(r.dataset.cremove), n = c ? (c.tasks||[]).filter(t=>t.status!=='done').length : 0; r.dataset.sure = '1'; r.textContent = 'Remove '+(c?c.short:'')+(n?' and its '+n+' open task'+(n===1?'':'s'):'')+' for sure'; r.style.color = 'var(--coral)'; setTimeout(()=>{ if(r.isConnected){ delete r.dataset.sure; r.textContent = 'Remove'; r.style.color = ''; } }, 4000); return; }
     removeCourse(r.dataset.cremove); render(); return; }
+  const a = e.target.closest('[data-carchive]');
+  if(a){ e.preventDefault();
+    const c = cById(a.dataset.carchive), n = c ? (c.tasks||[]).filter(t=>t.status!=='done').length : 0;
+    if(n && !a.dataset.sure){ a.dataset.sure = '1'; a.textContent = 'Archive with '+n+' open task'+(n===1?'':'s'); a.style.color = 'var(--coral)'; setTimeout(()=>{ if(a.isConnected){ delete a.dataset.sure; a.textContent = 'Archive'; a.style.color = ''; } }, 4000); return; }
+    archiveCourse(a.dataset.carchive); render(); return; }
+  const u = e.target.closest('[data-cunarchive]');
+  if(u){ e.preventDefault(); unarchiveCourse(u.dataset.cunarchive); render(); return; }
   const s = e.target.closest('[data-crestore]');
   if(s){ e.preventDefault(); restoreCourse(s.dataset.crestore); render(); }
 });

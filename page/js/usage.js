@@ -25,7 +25,7 @@ const usageCut = (s, n) => { s = String(s==null?'':s).replace(/\s+/g,' ').trim()
 /* ---------- plan changes: a diff against the last saved copy of each course ---------- */
 const U_TASK = ['title','due','est','status','where','pin','did','spent'];
 const U_DEL = ['title','date','state'];
-const U_COURSE = ['removed','folder','meets','onboarded'];
+const U_COURSE = ['removed','archived','folder','meets','onboarded'];
 function usageShape(c){
   const pick = (o, keys) => { const r = {}; keys.forEach(k=>{ if(o[k]!==undefined && o[k]!=='') r[k] = o[k]; }); return r; };
   const tasks = {}, dels = {};
@@ -35,7 +35,7 @@ function usageShape(c){
 }
 function usageBaseline(){
   if(USAGE.base || !courses.length) return;
-  USAGE.base = {}; courses.concat(typeof REMOVED!=='undefined' ? REMOVED : []).forEach(c=>{ USAGE.base[c.id] = usageShape(c); });
+  USAGE.base = {}; courses.concat(typeof REMOVED!=='undefined' ? REMOVED : [], typeof ARCHIVED!=='undefined' ? ARCHIVED : []).forEach(c=>{ USAGE.base[c.id] = usageShape(c); });
 }
 function usageChanges(a, b, keys){
   const ch = {}; keys.forEach(k=>{ if(JSON.stringify(a[k])!==JSON.stringify(b[k])) ch[k] = [a[k]===undefined?null:a[k], b[k]===undefined?null:b[k]]; });

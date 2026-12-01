@@ -15,6 +15,11 @@ const ADMIN_ID = 'admin';        // personal admin that belongs to no course (ma
    They stay in plan.json with `removed` (the day), so Restore on Courses brings them back with their tasks; the page,
    the organizer and the timetable leave them out. Their folders are never touched. */
 let REMOVED = [];
+/* ARCHIVED: finished courses he archived (1 Dec 2026, the user's request: "I want to be able to archive finished courses").
+   Like REMOVED they stay in plan.json (`archived`: the day) and are out of the plan: views, organizer, prompts, the phone
+   and the timetable leave them out. Unlike removed ones they are kept as history: Courses › Archived shows their
+   deliverables, the term chart keeps their past hours, Library keeps their readings, Brain keeps their name. */
+let ARCHIVED = [];
 let courses = [], flags = [], ready = false, dbh = null, tab = 'today', weekOff = 0, weekAnchor = null;
 const openKeys = new Set();
 let fCourse = '', fStatus = 'open';
@@ -97,10 +102,10 @@ const pendingSessions = () => ONB_PENDING.length ? ONB_PENDING : (typeof compose
 const CLS_CACHE = {sig:'', by:null};
 onProfile(()=>{ CLS_CACHE.sig = ''; });   /* a new timetable from the profile */
 function classIndex(){
-  const pend = pendingSessions(), sig = courses.map(c=>c.id+':'+(c.sessions||[]).length).join(',')+'|-'+REMOVED.length+'|'+pend.length+':'+(pend[0]||{}).d;
+  const pend = pendingSessions(), sig = courses.map(c=>c.id+':'+(c.sessions||[]).length).join(',')+'|-'+REMOVED.length+'.'+ARCHIVED.length+'|'+pend.length+':'+(pend[0]||{}).d;
   if(CLS_CACHE.sig===sig && CLS_CACHE.by) return CLS_CACHE.by;
   const by = {}, add = e => (by[e.d] = by[e.d] || []).push(e);
-  const gone = new Set(REMOVED.map(c=>c.id));
+  const gone = new Set(REMOVED.concat(ARCHIVED).map(c=>c.id));
   CLASSES.filter(e=>!gone.has(e.c)).forEach(add); courses.forEach(c=>(c.sessions||[]).forEach(e=>add(Object.assign({c:c.id}, e)))); pend.forEach(add);
   Object.values(by).forEach(l=>l.sort((a,b)=>a.s.localeCompare(b.s)));
   CLS_CACHE.sig = sig; CLS_CACHE.by = by; return by;

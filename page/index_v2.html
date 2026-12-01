@@ -828,6 +828,12 @@ s.sk{text-decoration-thickness:1px}
 .pdfs .lnk{font-size:13.5px}
 .flist{list-style:none;margin:0 0 8px;padding:0} .flist li{padding:3px 0}
 .course details.files{margin:0 0 12px}
+/* Courses › Archived: one line a course, open for its deliverables (read only) */
+.archivedc .flist{font-size:15px} .archivedc .flist details > summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.archivedc .flist details > summary::-webkit-details-marker{display:none}
+.archivedc .flist details > summary::before{content:"+";font:400 14px var(--mono);width:14px;color:var(--ink-2)}
+.archivedc .flist details[open] > summary::before{content:"−"}
+.archivedc .flist .flist{margin:2px 0 6px 20px;font-size:14px;color:var(--ink-2)}
 .mode{display:flex;flex-direction:column;gap:2px;font-size:14.5px;max-width:210px}
 .mode b{font-size:15px}
 

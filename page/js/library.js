@@ -15,11 +15,13 @@ const libDoc = (cid, f) => (typeof READS!=='undefined' && typeof rtId==='functio
 
 /* page counts of every PDF in each course folder: again after 5 minutes, or when the course folders change (the Planner
    folders of courses without a linked one are known only after the first refresh, calendar.js) */
-const libFolders = () => courses.map(c=>c.id+'='+folderOf(c)).join('\n');
+/* archived courses keep their readings on the shelf */
+const libCourses = () => courses.concat(typeof ARCHIVED!=='undefined' ? ARCHIVED : []);
+const libFolders = () => libCourses().map(c=>c.id+'='+folderOf(c)).join('\n');
 async function libLoad(){
   if(LIB.loading || !IN_APP) return; LIB.loading = true;
   const idx = {}, key = libFolders();
-  for(const c of courses){ const f = folderOf(c); if(!f) continue;
+  for(const c of libCourses()){ const f = folderOf(c); if(!f) continue;
     try{ const r = ((await APP.call('folderIndex', {folders:[f]}))||{}).folders || [];
       idx[c.id] = ((r[0]||{}).docs||[]).filter(d=>/\.pdf$/i.test(d.path) && !/^(Sessions|Reading notes)\//.test(d.path)).map(d=>({f:d.path, pages:+d.pages||0}));
     }catch(e){ idx[c.id] = []; } }
@@ -47,10 +49,10 @@ function libTitle(cid, f){
 /* the readings, course by course: [{c, f, pages, read, last, sec, title, author}] */
 function libBooks(){
   const linked = new Set();
-  for(const c of courses) for(const t of (c.tasks||[])){ if(!(typeof READ_RE!=='undefined' && READ_RE.test(t.title||'')) && !t.pages) continue;
+  for(const c of libCourses()) for(const t of (c.tasks||[])){ if(!(typeof READ_RE!=='undefined' && READ_RE.test(t.title||'')) && !t.pages) continue;
     (t.files||[]).forEach(f=>linked.add(libKey(c.id, f))); if(t.pages && t.pages.file) linked.add(libKey(c.id, t.pages.file)); }
   const out = [];
-  for(const c of courses){
+  for(const c of libCourses()){
     const rows = (LIB.idx[c.id]||[]).filter(x=>(x.pages===0 || x.pages>=LIB_MIN) && !LIB_SKIP.test(x.f.split('/').pop())).map(x=>{
       const d = libDoc(c.id, x.f), ss = (d && d.sessions) || [];
       const read = typeof rtPagesRead==='function' ? rtPagesRead(d) : 0;
@@ -198,7 +200,7 @@ function xtWeek(){
 }
 function xtBooks(){
   const week = xtWeek(), keys = [...new Set(XT.picks.concat(week))], out = [];
-  for(const k of keys){ const i = k.indexOf('|'), c = courses.find(x=>x.id===k.slice(0, i)), f = k.slice(i+1);
+  for(const k of keys){ const i = k.indexOf('|'), c = libCourses().find(x=>x.id===k.slice(0, i)), f = k.slice(i+1);
     if(!c || !folderOf(c)) continue;
     const n = libTitle(c.id, f); out.push({key:k, path: folderOf(c)+'/'+f, title: n.title, author: n.author, week: week.includes(k)}); }
   return out;

@@ -15,7 +15,7 @@ let TOPICS = {topics:[]}, CHATS = {}, CHAT = {topic:'All', draft:'', busy:false,
 const freshCompose = () => ({draft:'', thread:[], busy:false, error:'', provider:'', questions:null, proposal:null, inboxId:null, done:''});
 let compose = freshCompose();
 const PROV = {claude:'Claude Haiku (Pro)', amp:'Amp'};
-const cnm = id => (cById(id)||{}).short || id;
+const cnm = id => (cById(id) || ARCHIVED.find(c=>c.id===id) || {}).short || id;   /* archived courses keep their name */
 /* a real calendar date: no rollover ("2026-11-31", "2027-02-30" are not dates; 19 Nov 2026 user test) */
 const validDate = s => { if(!/^\d{4}-\d{2}-\d{2}$/.test(s||'')) return false; const d = parse(s); return !isNaN(d) && iso(d)===s; };
 const clockLabel = s => { s = Math.max(0, Math.round(s||0)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60; return (h?h+':'+pad(m):m)+':'+pad(x); };

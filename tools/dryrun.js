@@ -12,6 +12,7 @@ const at = process.argv[4] ? toMin(process.argv[4]) : (process.argv[3] ? 9*60 : 
 /* a malformed day ("2026-11-26 10:00" as one argument) made the organizer loop forever */
 if(!/^\d{4}-\d{2}-\d{2}$/.test(today) || (process.argv[4] && !/^\d{1,2}:\d{2}$/.test(process.argv[4]))){ console.error('Usage: node tools/dryrun.js [plan.json] [YYYY-MM-DD] [HH:MM]'); process.exit(2); }
 const plan = JSON.parse(fs.readFileSync(file, 'utf8'));
+plan.courses = (plan.courses||[]).filter(c=>!c.removed && !c.archived);   /* as the app loads them */
 const busy = {}; (plan.days||[]).forEach(d=>(d.busy||[]).forEach(b=>{ (busy[d.id] = busy[d.id]||[]).push([b.from, b.to]); }));
 O.orderParts(plan.courses);     /* as the app does before each run */
 O.setPlanDates(plan.courses);
